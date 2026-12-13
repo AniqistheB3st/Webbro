@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Webbro</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%236ea8fe'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%230f1115'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0f1115;
+    --line: #262b35;
+    --text: #e8ecf1;
+    --muted: #8b94a3;
+    --accent: #6ea8fe;
+    --red: #ff5566;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%; margin: 0; overflow: hidden;
+    background: #0b0d11; color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none;
+    touch-action: none;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; pointer-events: none;
+  }
+  .pill {
+    background: rgba(11, 13, 17, .58);
+    border: 1px solid rgba(255, 255, 255, .14);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 13px; color: var(--muted);
+    backdrop-filter: blur(6px);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .pill b { color: var(--text); font-weight: 600; }
+  #focuswrap { flex: 1; max-width: 320px; }
+  #focusLabel {
+    font-size: 10px; letter-spacing: 1.6px; color: var(--muted);
+    margin: 0 0 4px 4px; text-shadow: 0 1px 3px #000;
+  }
+  #focusBar {
+    height: 9px; border-radius: 999px;
+    background: rgba(11, 13, 17, .6);
+    border: 1px solid rgba(255, 255, 255, .16);
+    overflow: hidden;
+  }
+  #focusFill {
+    height: 100%; width: 100%;
+    background: linear-gradient(90deg, #57d38c, #9be15d);
+    transition: width .12s linear, background .3s;
+    border-radius: 999px;
+  }
+
+  /* ---------- overlays ---------- */
+  #vignette, #flash, #speedlines {
+    position: fixed; inset: 0; pointer-events: none;
+  }
+  #vignette {
+    opacity: 0; transition: opacity .25s;
+    box-shadow: inset 0 0 150px 46px rgba(220, 40, 40, .8);
+  }
+  #flash {
+    background: #fff; opacity: 0; transition: opacity .35s;
+  }
+  #flash.on { opacity: .35; transition: none; }
+
+  /* ---------- bro speech bubble ---------- */
+  #bubble {
+    position: fixed; left: 50%; top: 17%;
+    transform: translate(-50%, -8px) scale(.95);
+    max-width: min(520px, 82vw);
+    background: #fffdf3; color: #16181d;
+    border: 3px solid #16181d; border-radius: 16px;
+    padding: 12px 16px;
+    font-size: clamp(15px, 2.4vw, 20px); font-weight: 700;
+    line-height: 1.25;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    opacity: 0; pointer-events: none;
+    transition: opacity .14s, transform .14s;
+  }
+  #bubble.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  #bubble span.name {
+    display: block; font-size: 10px; letter-spacing: 2px;
+    color: #8a6113; margin-bottom: 2px;
+  }
+
+  /* ---------- fake popup ---------- */
+  #popup {
+    position: fixed; right: 20px; bottom: 24px;
+    width: 250px; padding: 14px;
+    background: linear-gradient(160deg, #ffe95c, #ffb03a);
+    color: #2a1a00; border-radius: 12px;
+    border: 3px solid #2a1a00;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, .4);
+    text-align: center;
+    opacity: 0; pointer-events: none;
+    transform: translateY(10px);
+    transition: opacity .15s, transform .15s;
+  }
+  #popup.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
+  #popup b { display: block; font-size: 17px; margin-bottom: 2px; }
+  #popup small { display: block; font-size: 12px; margin-bottom: 10px; }
+  #popup button {
+    font: inherit; font-weight: 700; font-size: 14px;
+    background: #2a1a00; color: #ffe95c;
+    border: 0; border-radius: 8px; padding: 8px 14px;
+    cursor: pointer;
+  }
+
+  /* ---------- hint ---------- */
+  #hint {
+    position: fixed; left: 50%; bottom: 18%;
+    transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 3px; font-weight: 700;
+    color: #ffd6dc; text-shadow: 0 2px 10px rgba(0, 0, 0, .8);
+    opacity: 0; transition: opacity .2s;
+    pointer-events: none;
+  }
+  #hint.show { opacity: 1; }
+  .hidden { display: none !important; }
+
+  /* ---------- start / over ---------- */
+  .overlay {
+    position: fixed; inset: 0;
+    display: grid; place-items: center;
+    padding: 22px;
+    background: radial-gradient(circle at 50% 40%, rgba(15, 17, 21, .55), rgba(6, 8, 11, .88));
+    backdrop-filter: blur(3px);
+    z-index: 10;
+  }
+  .panel {
+    width: 100%; max-width: 480px;
+    background: rgba(20, 23, 29, .92);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 28px 24px;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+  }
+  .kicker {
+    font-size: 11px; letter-spacing: 3px; color: var(--accent);
+    text-transform: uppercase; margin-bottom: 8px;
+  }
+  .panel h1 {
+    margin: 0; font-size: clamp(34px, 9vw, 52px);
+    letter-spacing: -1px; line-height: 1;
+  }
+  .panel p { color: var(--muted); margin: 12px 0 0; font-size: 14px; }
+  .panel p b { color: var(--text); font-weight: 600; }
+  .keys {
+    display: flex; justify-content: center; gap: 8px;
+    margin: 18px 0 0; flex-wrap: wrap;
+  }
+  .keys span {
+    font-size: 12px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 5px 9px; background: #12151b;
+  }
+  .btn {
+    margin-top: 20px; width: 100%;
+    font: inherit; font-weight: 700; font-size: 16px;
+    color: #071018; background: linear-gradient(180deg, #8fc0ff, #6ea8fe);
+    border: 0; border-radius: 12px; padding: 13px 18px;
+    cursor: pointer;
+  }
+  .btn:active { transform: translateY(1px); }
+  #over .panel h1 { color: var(--red); }
+  .big {
+    font-size: 34px; font-weight: 700; margin-top: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .big small { font-size: 13px; color: var(--muted); font-weight: 400; }
+</style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="vignette"></div>
+  <div id="flash"></div>
+
+  <div id="hud">
+    <div class="pill">Score <b id="score">0</b> m</div>
+    <div id="focuswrap">
+      <div id="focusLabel">FOCUS</div>
+      <div id="focusBar"><div id="focusFill"></div></div>
+    </div>
+    <div class="pill"><b id="speed">0</b> km/h</div>
+  </div>
+
+  <div id="bubble"><span class="name">BRO</span><span id="bubbleText"></span></div>
+  <div id="hint">DON'T FLINCH</div>
+
+  <div id="popup">
+    <b>YOU WON 10,000 POINTS</b>
+    <small>Tap claim. Trust me.</small>
+    <button id="claim">CLAIM NOW</button>
+  </div>
+
+  <div id="start" class="overlay">
+    <div class="panel">
+      <div class="kicker">a driving game</div>
+      <h1>WEBBRO</h1>
+      <p>Bro sits next to you. <b>Drive.</b> Ignore him.</p>
+      <p>Steer away from the sand. Do <b>not</b> touch the controls while bro acts up.</p>
+      <div class="keys"><span>← →</span><span>A / D</span><span>tap sides</span></div>
+      <button class="btn" id="startBtn">Start driving</button>
+    </div>
+  </div>
+
+  <div id="over" class="overlay hidden">
+    <div class="panel">
+      <div class="kicker">run over</div>
+      <h1>DISTURBED</h1>
+      <p id="overReason">Bro got you.</p>
+      <div class="big"><span id="finalScore">0</span> <small>meters</small></div>
+      <button class="btn" id="againBtn">Drive again</button>
+    </div>
+  </div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+/* ---------------------------------------------------------------- scene */
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xa9cbe8);
+scene.fog = new THREE.Fog(0xa9cbe8, 60, 170);
+
+const camera = new THREE.PerspectiveCamera(64, innerWidth / innerHeight, 0.1, 420);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+app.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdceaff, 0xb08b5a, 0.95));
+const sun = new THREE.DirectionalLight(0xfff2d0, 1.6);
+sun.position.set(-40, 70, 25);
+scene.add(sun);
+
+const lambert = (color) => new THREE.MeshLambertMaterial({ color });
+
+// sand
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), lambert(0xd9c08a));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.02;
+scene.add(ground);
+
+// road
+const road = new THREE.Mesh(new THREE.PlaneGeometry(14, 520), lambert(0x3b404b));
+road.rotation.x = -Math.PI / 2;
+road.position.set(0, 0, -210);
+scene.add(road);
+
+const edgeMat = lambert(0xf2f2f2);
+for (const side of [-1, 1]) {
+  const edge = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 520), edgeMat);
+  edge.position.set(side * 6.6, 0.02, -210);
+  scene.add(edge);
+}
+
+// center dashes
+const dashes = [];
+const dashGeo = new THREE.BoxGeometry(0.28, 0.04, 3.2);
+const dashMat = lambert(0xffe9a8);
+for (let i = 0; i < 30; i++) {
+  const d = new THREE.Mesh(dashGeo, dashMat);
+  d.position.set(0, 0.02, 46 - i * 7);
+  scene.add(d);
+  dashes.push(d);
+}
+
+// scenery
+const props = [];
+const trunkMat = lambert(0x7a5230);
+const leafMat = lambert(0x4f8d4a);
+const rockMat = lambert(0xa89478);
+for (let i = 0; i < 70; i++) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const g = new THREE.Group();
+  if (Math.random() < 0.72) {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 2.2, 6), trunkMat);
+    trunk.position.y = 1.1;
+    const top = new THREE.Mesh(new THREE.SphereGeometry(1.25, 8, 6), leafMat);
+    top.position.y = 2.9;
+    top.scale.y = 1.15;
+    g.add(trunk, top);
+  } else {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 0), rockMat);
+    rock.position.y = 0.55;
+    rock.scale.set(1.4, 0.8, 1.2);
+    g.add(rock);
+  }
+  g.position.set(side * (9.5 + Math.random() * 26), 0, 46 - Math.random() * 160);
+  scene.add(g);
+  props.push(g);
+}
+
+// car
+const car = new THREE.Group();
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 3.1), lambert(0xe5484d));
+body.position.y = 0.62;
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 1.35), lambert(0xc63b40));
+cabin.position.set(0, 1.06, -0.12);
+const glass = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.34, 1.2), lambert(0x9fd4f0));
+glass.position.set(0, 1.05, 0.28);
+const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.22, 0.3), lambert(0x2b2f38));
+bumper.position.set(0, 0.42, 1.55);
+const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.34, 12);
+const wheelMat = lambert(0x1b1e24);
+const wheels = [];
+for (const [x, z] of [[-0.86, 1.02], [0.86, 1.02], [-0.86, -1.05], [0.86, -1.05]]) {
+  const w = new THREE.Mesh(wheelGeo, wheelMat);
+  w.rotation.z = Math.PI / 2;
+  w.position.set(x, 0.36, z);
+  car.add(w);
+  wheels.push(w);
+}
+car.add(body, cabin, glass, bumper);
+scene.add(car);
+
+// bro
+const bro = new THREE.Group();
+const broShirt = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.0, 0.6), lambert(0x4aa3ff));
+broShirt.position.y = 1.62;
+const broHead = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), lambert(0xf0c090));
+broHead.position.y = 2.36;
+const broCap = new THREE.Mesh(new THREE.SphereGeometry(0.44, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), lambert(0xf2c230));
+broCap.position.y = 2.44;
+const broBrim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.44), lambert(0xf2c230));
+broBrim.position.set(0, 2.42, 0.4);
+const eyeGeo = new THREE.SphereGeometry(0.09, 8, 8);
+const pupilGeo = new THREE.SphereGeometry(0.045, 6, 6);
+for (const side of [-1, 1]) {
+  const eye = new THREE.Mesh(eyeGeo, lambert(0xffffff));
+  eye.position.set(side * 0.15, 2.4, 0.36);
+  const pupil = new THREE.Mesh(pupilGeo, lambert(0x101216));
+  pupil.position.set(side * 0.15, 2.4, 0.43);
+  bro.add(eye, pupil);
+}
+const armGeo = new THREE.BoxGeometry(0.2, 0.8, 0.2);
+for (const side of [-1, 1]) {
+  const arm = new THREE.Mesh(armGeo, lambert(0x4aa3ff));
+  arm.position.set(side * 0.6, 1.62, 0);
+  arm.rotation.z = side * 0.12;
+  bro.add(arm);
+}
+bro.add(broShirt, broHead, broCap, broBrim);
+bro.position.set(1.5, 0, 0.2);
+bro.rotation.y = -0.35;
+scene.add(bro);
+
+/* ---------------------------------------------------------------- game */
+const el = {
+  score: document.getElementById('score'),
+  speed: document.getElementById('speed'),
+  focusFill: document.getElementById('focusFill'),
+  bubble: document.getElementById('bubble'),
+  bubbleText: document.getElementById('bubbleText'),
+  popup: document.getElementById('popup'),
+  hint: document.getElementById('hint'),
+  vignette: document.getElementById('vignette'),
+  flash: document.getElementById('flash'),
+  start: document.getElementById('start'),
+  over: document.getElementById('over'),
+  overReason: document.getElementById('overReason'),
+  finalScore: document.getElementById('finalScore'),
+};
+
+const state = {
+  running: false,
+  focus: 100,
+  score: 0,
+  speed: 20,
+  carX: 0,
+  t: 0,
+  nextDist: 2.6,
+  dist: null,
+  distTime: 0,
+  shake: 0,
+  lean: 0,
+  broX: 1.5,
+  broZ: 0.2,
+  broScale: 1,
+};
+
+const keys = { left: false, right: false };
+const taunts = [
+  'HEY. LOOK AT ME.',
+  'nice driving. can it go faster?',
+  'your car smells like socks.',
+  'I am touching your radio.',
+  'look! a dinosaur! (there is none)',
+  'you are sweating.',
+  'I ate your snacks.',
+  'is that a scratch on the door?',
+  'I can drive better with my eyes shut.',
+  'do not look at the road. look at me.',
+  'bro. bro. bro. bro. bro.',
+  'want to hear my new song?',
+];
+const distNames = ['taunt', 'shake', 'popup', 'lean', 'spin'];
+const distTimes = { taunt: 2.6, shake: 2.2, popup: 3.0, lean: 2.4, spin: 1.8 };
+let lastDist = -1;
+
+function showBubble(text) {
+  el.bubbleText.textContent = text;
+  el.bubble.classList.add('show');
+}
+function hideBubble() {
+  el.bubble.classList.remove('show');
+}
+function flash() {
+  el.flash.classList.add('on');
+  requestAnimationFrame(() => el.flash.classList.remove('on'));
+}
+function setFocusUI() {
+  el.focusFill.style.width = Math.max(0, state.focus) + '%';
+  el.focusFill.style.background = state.focus > 55
+    ? 'linear-gradient(90deg,#57d38c,#9be15d)'
+    : state.focus > 28
+      ? 'linear-gradient(90deg,#ffc94d,#ff9f43)'
+      : 'linear-gradient(90deg,#ff4d6a,#ff7a4d)';
+}
+
+function startDist() {
+  let i = Math.floor(Math.random() * distNames.length);
+  if (i === lastDist) i = (i + 1 + Math.floor(Math.random() * (distNames.length - 1))) % distNames.length;
+  lastDist = i;
+  state.dist = distNames[i];
+  state.distTime = distTimes[state.dist];
+  el.hint.classList.add('show');
+
+  if (state.dist === 'taunt') {
+    showBubble(taunts[Math.floor(Math.random() * taunts.length)]);
+  } else if (state.dist === 'shake') {
+    state.shake = 1;
+    showBubble('BRRRRRRRRRR');
+  } else if (state.dist === 'popup') {
+    showBubble('quick, tap that button.');
+    el.popup.classList.add('show');
+  } else if (state.dist === 'lean') {
+    showBubble('what does this button do?');
+    state.lean = 1;
+  } else if (state.dist === 'spin') {
+    state.carX += (Math.random() < 0.5 ? -1 : 1) * 1.7;
+    state.shake = 0.55;
+    showBubble('whoops. my hand slipped.');
+  }
+}
+
+function endDist() {
+  state.dist = null;
+  state.shake = 0;
+  state.lean = 0;
+  el.hint.classList.remove('show');
+  el.popup.classList.remove('show');
+  hideBubble();
+  state.nextDist = Math.max(1.5, 3.4 - state.t * 0.02) + Math.random() * 1.6;
+}
+
+function flinch() {
+  if (!state.running || !state.dist) return;
+  state.focus = Math.max(0, state.focus - 7);
+  flash();
+  setFocusUI();
+  if (state.focus <= 0) gameOver('You flinched. Bro wins.');
+}
+
+function gameOver(reason) {
+  state.running = false;
+  el.overReason.textContent = reason;
+  el.finalScore.textContent = Math.floor(state.score).toLocaleString('en-US');
+  el.over.classList.remove('hidden');
+  el.hint.classList.remove('show');
+  el.popup.classList.remove('show');
+  hideBubble();
+}
+
+function startGame() {
+  Object.assign(state, {
+    running: true, focus: 100, score: 0, speed: 20, carX: 0, t: 0,
+    nextDist: 2.6, dist: null, distTime: 0, shake: 0, lean: 0,
+  });
+  el.start.classList.add('hidden');
+  el.over.classList.add('hidden');
+  el.vignette.style.opacity = 0;
+  setFocusUI();
+  el.score.textContent = '0';
+}
+
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('againBtn').addEventListener('click', startGame);
+document.getElementById('claim').addEventListener('click', (e) => {
+  e.stopPropagation();
+  el.popup.classList.remove('show');
+  if (!state.running) return;
+  state.focus = Math.max(0, state.focus - 12);
+  flash();
+  setFocusUI();
+  showBubble('you trusted me? bold.');
+  if (state.focus <= 0) gameOver('You tapped bro\'s fake popup. Bad idea.');
+});
+
+/* ---------------------------------------------------------------- input */
+const steerKeys = {
+  ArrowLeft: 'left', ArrowRight: 'right',
+  a: 'left', A: 'left', d: 'right', D: 'right',
+};
+
+addEventListener('keydown', (e) => {
+  if (e.key === ' ' || e.key === 'Enter') {
+    if (!state.running) startGame();
+    e.preventDefault();
+    return;
+  }
+  const dir = steerKeys[e.key];
+  if (!dir) return;
+  e.preventDefault();
+  if (keys[dir]) return;
+  keys[dir] = true;
+  flinch();
+});
+
+addEventListener('keyup', (e) => {
+  const dir = steerKeys[e.key];
+  if (dir) keys[dir] = false;
+});
+
+const canvas = renderer.domElement;
+const pointers = new Map();
+function pointerDir(x) {
+  return x < innerWidth / 2 ? 'left' : 'right';
+}
+canvas.addEventListener('pointerdown', (e) => {
+  pointers.set(e.pointerId, pointerDir(e.clientX));
+  for (const d of pointers.values()) keys[d] = true;
+  flinch();
+});
+function clearPointer(e) {
+  pointers.delete(e.pointerId);
+  keys.left = false;
+  keys.right = false;
+  for (const d of pointers.values()) keys[d] = true;
+}
+canvas.addEventListener('pointerup', clearPointer);
+canvas.addEventListener('pointercancel', clearPointer);
+canvas.addEventListener('pointerleave', clearPointer);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ---------------------------------------------------------------- loop */
+const clock = new THREE.Clock();
+
+function update(dt) {
+  const moving = state.running ? state.speed : 7;
+
+  if (state.running) {
+    state.t += dt;
+    state.speed = Math.min(46, 20 + state.t * 0.85);
+
+    const steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
+    state.carX = THREE.MathUtils.clamp(state.carX + steer * 7.5 * dt, -11, 11);
+    state.score += state.speed * dt;
+
+    const offroad = Math.abs(state.carX) > 6.2;
+
+    if (state.dist) {
+      state.distTime -= dt;
+      if (state.distTime <= 0) endDist();
+    } else {
+      state.nextDist -= dt;
+      if (state.nextDist <= 0) startDist();
+    }
+
+    let df = 0;
+    if (state.dist) df -= 4;
+    if (offroad) df -= 14;
+    if (!state.dist && !offroad) df += 3.5;
+    state.focus = THREE.MathUtils.clamp(state.focus + df * dt, 0, 100);
+
+    if (state.focus <= 0) {
+      gameOver(offroad ? 'You left the road. Bro loved it.' : 'Bro got under your skin.');
+    }
+
+    el.score.textContent = Math.floor(state.score).toLocaleString('en-US');
+    el.speed.textContent = Math.round(state.speed * 3.6);
+    el.vignette.style.opacity = offroad ? 0.8 : state.focus < 30 ? 0.35 : 0;
+    setFocusUI();
+  }
+
+  // move the world
+  for (const d of dashes) {
+    d.position.z += moving * dt;
+    if (d.position.z > 52) d.position.z -= 210;
+  }
+  for (const p of props) {
+    p.position.z += moving * dt;
+    if (p.position.z > 52) p.position.z -= 190;
+  }
+  for (const w of wheels) w.rotation.x -= moving * dt * 1.4;
+
+  // car
+  car.position.x = state.carX;
+  const steerTilt = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+  car.rotation.z += ((state.running ? steerTilt * 0.05 : 0) - car.rotation.z) * Math.min(1, dt * 6);
+  car.rotation.y = car.rotation.z * 0.6;
+
+  // bro body animation
+  const wantX = state.dist === 'lean' ? 0.75 : 1.5;
+  const wantZ = state.dist === 'lean' ? 2.2 : 0.2;
+  const wantScale = state.dist === 'lean' ? 1.05 : 1;
+  state.broX += (wantX - state.broX) * Math.min(1, dt * 5);
+  state.broZ += (wantZ - state.broZ) * Math.min(1, dt * 5);
+  state.broScale += (wantScale - state.broScale) * Math.min(1, dt * 5);
+  bro.position.set(state.broX, Math.sin(performance.now() * 0.003) * 0.04, state.broZ);
+  bro.scale.setScalar(state.broScale);
+  bro.rotation.y = state.dist === 'lean' ? 0.05 : -0.35 + Math.sin(performance.now() * 0.0018) * 0.08;
+  if (state.dist === 'shake') {
+    bro.position.x += Math.sin(performance.now() * 0.05) * 0.06;
+  }
+
+  // camera
+  const shakeAmp = state.shake * (state.running ? 0.16 : 0);
+  const now = performance.now();
+  const camX = state.carX * 0.34 + Math.sin(now * 0.045) * shakeAmp;
+  const camY = 3.45 + Math.cos(now * 0.06) * shakeAmp + (state.dist === 'lean' ? 0.1 : 0);
+  camera.position.set(camX, camY, 8.4);
+  camera.lookAt(state.carX * 0.34, 1.15, -6);
+}
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt);
+  renderer.render(scene, camera);
+});
+
+setFocusUI();
+const openingTaunts = ['hi. I am bro.', 'I will make this hard.', 'ready?'];
+setTimeout(() => showBubble(openingTaunts[Math.floor(Math.random() * openingTaunts.length)]), 500);
+setTimeout(hideBubble, 3200);
+</script>
+</body>
+</html>

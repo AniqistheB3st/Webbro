@@ -49,7 +49,13 @@
     padding: 7px 11px; color: var(--text);
   }
   #mute:active { transform: translateY(1px); }
-  #focuswrap { flex: 1; max-width: 320px; }
+  #bestHud {
+    position: fixed; left: 14px; bottom: 14px; z-index: 5;
+    pointer-events: none;
+  }
+  #bestHud.hot { color: #0d0b04; background: linear-gradient(180deg, #ffe58a, #ffc93c); border-color: #ffdd70; }
+  #bestHud.hot b { color: #0d0b04; }
+  #focuswrap { flex: 1 1 80px; min-width: 64px; max-width: 320px; }
   #focusLabel {
     font-size: 10px; letter-spacing: 1.6px; color: var(--muted);
     margin: 0 0 4px 4px; text-shadow: 0 1px 3px #000;
@@ -120,6 +126,32 @@
     font: inherit; font-weight: 700; font-size: 14px;
     background: #2a1a00; color: #ffe95c;
     border: 0; border-radius: 8px; padding: 8px 14px;
+    cursor: pointer;
+  }
+
+  /* ---------- aura troll popup ---------- */
+  #aura {
+    position: fixed; left: 50%; top: 50%; z-index: 12;
+    transform: translate(-50%, -46%) scale(.94);
+    width: min(340px, 86vw); padding: 18px 18px 14px;
+    background: linear-gradient(165deg, #2a1348, #100a1e);
+    border: 2px solid #b17bff; border-radius: 16px;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .55), 0 0 26px rgba(177, 123, 255, .35);
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s, transform .18s;
+  }
+  #aura.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+  #aura .tag { font-size: 10px; letter-spacing: 2.5px; color: #b17bff; }
+  #aura b {
+    display: block; margin: 7px 0 12px;
+    font-size: clamp(20px, 6vw, 27px); line-height: 1.1;
+    color: #f3e9ff; letter-spacing: -0.4px;
+  }
+  #aura button {
+    font: inherit; font-weight: 700; font-size: 13px;
+    color: #1a0f2b; background: #c9a6ff;
+    border: 0; border-radius: 999px; padding: 7px 16px;
     cursor: pointer;
   }
 
@@ -212,6 +244,7 @@
   </div>
 
   <button id="mute" class="pill" type="button" aria-label="Sound on or off">🔊</button>
+  <div class="pill hidden" id="bestHud">Best <b id="bestHudNum">0</b> m</div>
 
   <div id="bubble"><span class="name">BRO</span><span id="bubbleText"></span></div>
   <div id="hint">DON'T FLINCH</div>
@@ -220,6 +253,12 @@
     <b>YOU WON 10,000 POINTS</b>
     <small>Tap claim. Trust me.</small>
     <button id="claim">CLAIM NOW</button>
+  </div>
+
+  <div id="aura">
+    <span class="tag">TROLL ALERT</span>
+    <b>HAMIZ HAS NO AURA</b>
+    <button id="auraOk" type="button">ok sure</button>
   </div>
 
   <div id="start" class="overlay">
@@ -395,6 +434,9 @@ const el = {
   bestStart: document.getElementById('bestStart'),
   bestOver: document.getElementById('bestOver'),
   bestOverLine: document.getElementById('bestOverLine'),
+  bestHud: document.getElementById('bestHud'),
+  bestHudNum: document.getElementById('bestHudNum'),
+  aura: document.getElementById('aura'),
 };
 
 /* best score survives a reload */
@@ -409,6 +451,9 @@ function showBest(newBest) {
   const txt = Math.floor(bestScore).toLocaleString('en-US');
   el.bestStart.textContent = txt;
   el.bestOver.textContent = txt;
+  el.bestHudNum.textContent = txt;
+  el.bestHud.classList.toggle('hidden', bestScore <= 0);
+  el.bestHud.classList.remove('hot');
   el.bestOverLine.classList.toggle('new', newBest);
 }
 
@@ -510,7 +555,20 @@ const state = {
   broX: 1.5,
   broZ: 0.2,
   broScale: 1,
+  aura: false,
 };
+const AURA_AT = 6700;
+let auraTimer = 0;
+function showAura() {
+  state.aura = true;
+  el.aura.classList.add('show');
+  clearTimeout(auraTimer);
+  auraTimer = setTimeout(hideAura, 7000);
+}
+function hideAura() {
+  clearTimeout(auraTimer);
+  el.aura.classList.remove('show');
+}
 
 const keys = { left: false, right: false };
 const taunts = [
@@ -607,14 +665,16 @@ function gameOver(reason) {
   el.over.classList.remove('hidden');
   el.hint.classList.remove('show');
   el.popup.classList.remove('show');
+  hideAura();
   hideBubble();
 }
 
 function startGame() {
   Object.assign(state, {
     running: true, focus: 100, score: 0, speed: 20, carX: 0, t: 0,
-    nextDist: 2.6, dist: null, distTime: 0, shake: 0, lean: 0,
+    nextDist: 2.6, dist: null, distTime: 0, shake: 0, lean: 0, aura: false,
   });
+  hideAura();
   el.start.classList.add('hidden');
   el.over.classList.add('hidden');
   el.vignette.style.opacity = 0;
@@ -624,6 +684,10 @@ function startGame() {
   horn();
 }
 
+document.getElementById('auraOk').addEventListener('click', (e) => {
+  e.stopPropagation();
+  hideAura();
+});
 document.getElementById('startBtn').addEventListener('click', startGame);
 document.getElementById('againBtn').addEventListener('click', startGame);
 document.getElementById('claim').addEventListener('click', (e) => {
@@ -721,6 +785,9 @@ function update(dt) {
     if (state.focus <= 0) {
       gameOver(offroad ? 'You left the road. Bro loved it.' : 'Bro got under your skin.');
     }
+
+    if (!state.aura && state.score >= AURA_AT) showAura();
+    el.bestHud.classList.toggle('hot', bestScore > 0 && state.score > bestScore);
 
     el.score.textContent = Math.floor(state.score).toLocaleString('en-US');
     el.speed.textContent = Math.round(state.speed * 3.6);

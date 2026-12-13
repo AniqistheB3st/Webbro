@@ -29,7 +29,7 @@
   #hud {
     position: fixed; top: 0; left: 0; right: 0;
     display: flex; align-items: center; gap: 12px;
-    padding: 12px 14px; pointer-events: none;
+    padding: 12px 62px 12px 14px; pointer-events: none;
   }
   .pill {
     background: rgba(11, 13, 17, .58);
@@ -42,6 +42,13 @@
     white-space: nowrap;
   }
   .pill b { color: var(--text); font-weight: 600; }
+  #mute {
+    position: fixed; top: 12px; right: 14px; z-index: 30;
+    pointer-events: auto; cursor: pointer;
+    font: inherit; font-size: 15px; line-height: 1;
+    padding: 7px 11px; color: var(--text);
+  }
+  #mute:active { transform: translateY(1px); }
   #focuswrap { flex: 1; max-width: 320px; }
   #focusLabel {
     font-size: 10px; letter-spacing: 1.6px; color: var(--muted);
@@ -203,6 +210,8 @@
     </div>
     <div class="pill"><b id="speed">0</b> km/h</div>
   </div>
+
+  <button id="mute" class="pill" type="button" aria-label="Sound on or off">🔊</button>
 
   <div id="bubble"><span class="name">BRO</span><span id="bubbleText"></span></div>
   <div id="hint">DON'T FLINCH</div>
@@ -412,6 +421,80 @@ function saveBest(run) {
 
 showBest(false);
 
+/* ---------------------------------------------------------------- sound */
+const MUTE_KEY = 'webbro.muted';
+let muted = false;
+try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) {}
+let ac = null;
+
+function audio() {
+  if (muted) return null;
+  if (!ac) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    ac = new Ctx();
+  }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+
+function tone(freq, dur, type = 'square', vol = 0.15, delay = 0, slideTo = null) {
+  const a = audio();
+  if (!a) return;
+  const t0 = a.currentTime + delay;
+  const osc = a.createOscillator();
+  const gain = a.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain).connect(a.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.03);
+}
+
+function horn() { tone(392, 0.16, 'sawtooth', 0.14); tone(523, 0.3, 'sawtooth', 0.14, 0.16); }
+function tick() { tone(1250, 0.05, 'square', 0.08); }
+function crash() {
+  const a = audio();
+  if (!a) return;
+  const dur = 0.7;
+  const buf = a.createBuffer(1, Math.floor(a.sampleRate * dur), a.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    const fade = 1 - i / data.length;
+    data[i] = (Math.random() * 2 - 1) * fade * fade;
+  }
+  const src = a.createBufferSource();
+  src.buffer = buf;
+  const filt = a.createBiquadFilter();
+  filt.type = 'lowpass';
+  filt.frequency.setValueAtTime(1800, a.currentTime);
+  filt.frequency.exponentialRampToValueAtTime(200, a.currentTime + dur);
+  const gain = a.createGain();
+  gain.gain.value = 0.22;
+  src.connect(filt).connect(gain).connect(a.destination);
+  src.start();
+  tone(120, 0.5, 'sine', 0.18, 0, 55);
+}
+
+const muteBtn = document.getElementById('mute');
+function paintMute() {
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+  muteBtn.setAttribute('aria-pressed', String(muted));
+  muteBtn.title = muted ? 'Sound off' : 'Sound on';
+}
+muteBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  muted = !muted;
+  try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (err) {}
+  paintMute();
+  if (!muted) tick();
+});
+paintMute();
+
 const state = {
   running: false,
   focus: 100,
@@ -475,6 +558,7 @@ function startDist() {
   state.dist = distNames[i];
   state.distTime = distTimes[state.dist];
   el.hint.classList.add('show');
+  tick();
 
   if (state.dist === 'taunt') {
     showBubble(taunts[Math.floor(Math.random() * taunts.length)]);
@@ -514,6 +598,7 @@ function flinch() {
 
 function gameOver(reason) {
   state.running = false;
+  crash();
   const newBest = saveBest(Math.floor(state.score));
   el.overReason.textContent = reason;
   el.finalScore.textContent = Math.floor(state.score).toLocaleString('en-US');
@@ -536,6 +621,7 @@ function startGame() {
   setFocusUI();
   el.score.textContent = '0';
   showBest(false);
+  horn();
 }
 
 document.getElementById('startBtn').addEventListener('click', startGame);

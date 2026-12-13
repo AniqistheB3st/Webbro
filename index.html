@@ -291,6 +291,7 @@
       <p>Bro sits next to you. <b>Drive.</b> Ignore him.</p>
       <p>Steer away from the sand. Do <b>not</b> touch the controls while bro acts up.</p>
       <p>When bro grabs the wheel, <b>steer back</b> to keep it straight.</p>
+      <p>Now and then a dog, a car or a fallen tree blocks the road. <b>Dodge it.</b></p>
       <div class="keys"><span>← →</span><span>A / D</span><span>tap sides</span></div>
       <div class="best">Best run <b id="bestStart">0</b> m</div>
       <button class="btn" id="startBtn">Start driving</button>
@@ -440,6 +441,65 @@ bro.position.set(1.5, 0, 0.2);
 bro.rotation.y = -0.35;
 scene.add(bro);
 
+/* ------------------------------------------------------- road obstacles */
+const obstacles = [];
+
+function makeDog() {
+  const g = new THREE.Group();
+  const fur = lambert(0x9a6535);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.42, 1.05), fur);
+  body.position.y = 0.66;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.4), fur);
+  head.position.set(0, 0.82, 0.66);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.18), lambert(0x7a4c22));
+  snout.position.set(0, 0.74, 0.9);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.42), fur);
+  tail.position.set(0, 0.95, -0.6);
+  tail.rotation.x = 0.7;
+  g.add(body, head, snout, tail);
+  for (const [x, z] of [[-0.15, 0.36], [0.15, 0.36], [-0.15, -0.36], [0.15, -0.36]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.46, 0.13), lambert(0x7a4c22));
+    leg.position.set(x, 0.23, z);
+    g.add(leg);
+  }
+  g.scale.setScalar(1.3);
+  return g;
+}
+
+function makeStoppedCar() {
+  const g = new THREE.Group();
+  const paint = lambert(0x3f76c9);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 3.5), paint);
+  body.position.y = 0.66;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 1.6), paint);
+  cabin.position.set(0, 1.22, -0.1);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.34, 1.42), lambert(0x9fd4f0));
+  glass.position.set(0, 1.2, 0.1);
+  g.add(body, cabin, glass);
+  for (const [x, z] of [[-0.95, 1.05], [0.95, 1.05], [-0.95, -1.05], [0.95, -1.05]]) {
+    const w = new THREE.Mesh(wheelGeo, wheelMat);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(x, 0.36, z);
+    g.add(w);
+  }
+  return g;
+}
+
+function makeFallenTree() {
+  const g = new THREE.Group();
+  const log = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.38, 4.6, 8), trunkMat);
+  log.rotation.z = Math.PI / 2;
+  log.position.y = 0.5;
+  const leafy = new THREE.Mesh(new THREE.SphereGeometry(1.05, 8, 6), leafMat);
+  leafy.position.set(2.2, 0.75, 0);
+  leafy.scale.set(1.15, 0.85, 1);
+  const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.12, 8), trunkMat);
+  stump.rotation.z = Math.PI / 2;
+  stump.position.set(-2.3, 0.5, 0);
+  g.add(log, leafy, stump);
+  return g;
+}
+
 /* ---------------------------------------------------------------- game */
 const el = {
   score: document.getElementById('score'),
@@ -533,6 +593,7 @@ function grab() {
   tone(190, 0.13, 'sawtooth', 0.16, 0.07);
   tone(120, 0.16, 'triangle', 0.14, 0.16);
 }
+function bump() { tone(95, 0.28, 'sine', 0.22, 0, 48); }
 function crash() {
   const a = audio();
   if (!a) return;
@@ -589,6 +650,7 @@ const state = {
   aura: false,
   pull: 0,
   pullDir: 0,
+  nextObs: 0,
 };
 const AURA_AT = 6700;
 let auraTimer = 0;
@@ -625,6 +687,46 @@ let lastDist = -1;
 /* every meter makes bro stronger */
 function diffNow() {
   return 1 + Math.min(1.1, state.score / 4500);
+}
+
+/* stuff on the road: rare, and always leaves a gap to pass */
+const roadGuys = {
+  dog: { make: makeDog, half: 0.7, hit: 'You hit a dog. Bro is telling everyone.' },
+  car: { make: makeStoppedCar, half: 1.05, hit: 'You hit a parked car.' },
+  tree: { make: makeFallenTree, half: 2.3, hit: 'You hit a fallen tree.' },
+};
+
+function spawnObstacle() {
+  const names = ['dog', 'car', 'tree'];
+  const name = names[Math.floor(Math.random() * names.length)];
+  const def = roadGuys[name];
+  const g = def.make();
+  const spread = name === 'tree' ? 2.0 : 3.6;
+  const x = (Math.random() * 2 - 1) * spread;
+  g.position.set(x, 0, -175);
+  g.rotation.y = (Math.random() - 0.5) * 0.18;
+  scene.add(g);
+  obstacles.push({ group: g, name, half: def.half, hit: def.hit, baseX: x, seed: Math.random() * 10 });
+  state.nextObs = Math.max(10, 22 - (diffNow() - 1) * 7) + Math.random() * 22;
+}
+
+function hitObstacle(o) {
+  const i = obstacles.indexOf(o);
+  if (i >= 0) obstacles.splice(i, 1);
+  scene.remove(o.group);
+  if (!state.running) return;
+  state.focus = Math.max(0, state.focus - 25);
+  state.shake = 0.9;
+  flash();
+  bump();
+  setFocusUI();
+  showBubble(o.name === 'dog' ? 'that was my dog.' : 'oops. my bad.');
+  if (state.focus <= 0) gameOver(o.hit);
+}
+
+function clearObstacles() {
+  for (const o of obstacles) scene.remove(o.group);
+  obstacles.length = 0;
 }
 
 function showBubble(text) {
@@ -716,6 +818,7 @@ function gameOver(reason) {
   el.finalScore.textContent = Math.floor(state.score).toLocaleString('en-US');
   showBest(newBest);
   if (newBest) el.overReason.textContent = reason + ' New best run!';
+  clearObstacles();
   el.over.classList.remove('hidden');
   el.hint.classList.remove('show');
   el.wheelCue.classList.remove('show');
@@ -728,8 +831,9 @@ function startGame() {
   Object.assign(state, {
     running: true, focus: 100, score: 0, speed: 20, carX: 0, t: 0,
     nextDist: 2.6, dist: null, distTime: 0, shake: 0, lean: 0, aura: false,
-    pull: 0, pullDir: 0,
+    pull: 0, pullDir: 0, nextObs: 12 + Math.random() * 10,
   });
+  clearObstacles();
   el.hint.textContent = 'DON\'T FLINCH';
   el.wheelCue.classList.remove('show');
   hideAura();
@@ -836,6 +940,9 @@ function update(dt) {
       if (state.nextDist <= 0) startDist();
     }
 
+    state.nextObs -= dt;
+    if (state.nextObs <= 0 && obstacles.length === 0) spawnObstacle();
+
     let df = 0;
     if (state.dist) df -= 4 * diff;
     if (offroad) df -= 14;
@@ -865,6 +972,27 @@ function update(dt) {
     if (p.position.z > 52) p.position.z -= 190;
   }
   for (const w of wheels) w.rotation.x -= moving * dt * 1.4;
+
+  // road obstacles
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const o = obstacles[i];
+    const g = o.group;
+    g.position.z += moving * dt;
+    if (o.name === 'dog') {
+      const t = performance.now();
+      g.position.y = Math.abs(Math.sin(t * 0.009 + o.seed)) * 0.12;
+      g.position.x = o.baseX + Math.sin(t * 0.004 + o.seed) * 0.35;
+    }
+    if (state.running && g.position.z > -2.4 && g.position.z < 2.2
+        && Math.abs(g.position.x - state.carX) < o.half + 0.9) {
+      hitObstacle(o);
+      continue;
+    }
+    if (g.position.z > 16) {
+      scene.remove(g);
+      obstacles.splice(i, 1);
+    }
+  }
 
   // car
   car.position.x = state.carX;

@@ -267,6 +267,7 @@
       <h1>WEBBRO</h1>
       <p>Bro sits next to you. <b>Drive.</b> Ignore him.</p>
       <p>Steer away from the sand. Do <b>not</b> touch the controls while bro acts up.</p>
+      <p>When bro grabs the wheel, <b>steer back</b> to keep it straight.</p>
       <div class="keys"><span>← →</span><span>A / D</span><span>tap sides</span></div>
       <div class="best">Best run <b id="bestStart">0</b> m</div>
       <button class="btn" id="startBtn">Start driving</button>
@@ -556,6 +557,8 @@ const state = {
   broZ: 0.2,
   broScale: 1,
   aura: false,
+  pull: 0,
+  pullDir: 0,
 };
 const AURA_AT = 6700;
 let auraTimer = 0;
@@ -585,9 +588,14 @@ const taunts = [
   'bro. bro. bro. bro. bro.',
   'want to hear my new song?',
 ];
-const distNames = ['taunt', 'shake', 'popup', 'lean', 'spin'];
-const distTimes = { taunt: 2.6, shake: 2.2, popup: 3.0, lean: 2.4, spin: 1.8 };
+const distNames = ['taunt', 'shake', 'popup', 'lean', 'spin', 'wheel'];
+const distTimes = { taunt: 2.6, shake: 2.2, popup: 3.0, lean: 2.4, spin: 1.8, wheel: 3.0 };
 let lastDist = -1;
+
+/* every meter makes bro stronger */
+function diffNow() {
+  return 1 + Math.min(1.1, state.score / 4500);
+}
 
 function showBubble(text) {
   el.bubbleText.textContent = text;
@@ -614,7 +622,9 @@ function startDist() {
   if (i === lastDist) i = (i + 1 + Math.floor(Math.random() * (distNames.length - 1))) % distNames.length;
   lastDist = i;
   state.dist = distNames[i];
-  state.distTime = distTimes[state.dist];
+  const d = diffNow();
+  state.distTime = distTimes[state.dist] * (0.85 + 0.2 * d);
+  el.hint.textContent = 'DON\'T FLINCH';
   el.hint.classList.add('show');
   tick();
 
@@ -630,9 +640,15 @@ function startDist() {
     showBubble('what does this button do?');
     state.lean = 1;
   } else if (state.dist === 'spin') {
-    state.carX += (Math.random() < 0.5 ? -1 : 1) * 1.7;
+    state.carX += (Math.random() < 0.5 ? -1 : 1) * 1.7 * d;
     state.shake = 0.55;
     showBubble('whoops. my hand slipped.');
+  } else if (state.dist === 'wheel') {
+    state.pullDir = Math.random() < 0.5 ? -1 : 1;
+    state.pull = 3.4 + 2.4 * (d - 1);
+    state.shake = 0.3;
+    el.hint.textContent = state.pullDir < 0 ? 'STEER BACK →' : '← STEER BACK';
+    showBubble('let me drive. I got this.');
   }
 }
 
@@ -640,15 +656,20 @@ function endDist() {
   state.dist = null;
   state.shake = 0;
   state.lean = 0;
+  state.pull = 0;
+  state.pullDir = 0;
   el.hint.classList.remove('show');
+  el.hint.textContent = 'DON\'T FLINCH';
   el.popup.classList.remove('show');
   hideBubble();
-  state.nextDist = Math.max(1.5, 3.4 - state.t * 0.02) + Math.random() * 1.6;
+  const d = diffNow();
+  state.nextDist = Math.max(1.1, 2.9 - (d - 1) * 0.9) + Math.random() * 1.5;
 }
 
 function flinch() {
   if (!state.running || !state.dist) return;
-  state.focus = Math.max(0, state.focus - 7);
+  if (state.dist === 'wheel') return; // steering is the job now
+  state.focus = Math.max(0, state.focus - 7 * diffNow());
   flash();
   setFocusUI();
   if (state.focus <= 0) gameOver('You flinched. Bro wins.');
@@ -673,7 +694,9 @@ function startGame() {
   Object.assign(state, {
     running: true, focus: 100, score: 0, speed: 20, carX: 0, t: 0,
     nextDist: 2.6, dist: null, distTime: 0, shake: 0, lean: 0, aura: false,
+    pull: 0, pullDir: 0,
   });
+  el.hint.textContent = 'DON\'T FLINCH';
   hideAura();
   el.start.classList.add('hidden');
   el.over.classList.add('hidden');
@@ -694,7 +717,7 @@ document.getElementById('claim').addEventListener('click', (e) => {
   e.stopPropagation();
   el.popup.classList.remove('show');
   if (!state.running) return;
-  state.focus = Math.max(0, state.focus - 12);
+  state.focus = Math.max(0, state.focus - 12 * diffNow());
   flash();
   setFocusUI();
   showBubble('you trusted me? bold.');
@@ -762,8 +785,10 @@ function update(dt) {
     state.t += dt;
     state.speed = Math.min(46, 20 + state.t * 0.85);
 
+    const diff = diffNow();
     const steer = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
-    state.carX = THREE.MathUtils.clamp(state.carX + steer * 7.5 * dt, -11, 11);
+    const pull = state.dist === 'wheel' ? state.pullDir * state.pull : 0;
+    state.carX = THREE.MathUtils.clamp(state.carX + (steer * 7.5 + pull) * dt, -11, 11);
     state.score += state.speed * dt;
 
     const offroad = Math.abs(state.carX) > 6.2;
@@ -777,9 +802,9 @@ function update(dt) {
     }
 
     let df = 0;
-    if (state.dist) df -= 4;
+    if (state.dist) df -= 4 * diff;
     if (offroad) df -= 14;
-    if (!state.dist && !offroad) df += 3.5;
+    if (!state.dist && !offroad) df += 3.8 - (diff - 1) * 1.0;
     state.focus = THREE.MathUtils.clamp(state.focus + df * dt, 0, 100);
 
     if (state.focus <= 0) {
@@ -813,21 +838,23 @@ function update(dt) {
   car.rotation.y = car.rotation.z * 0.6;
 
   // bro body animation
-  const wantX = state.dist === 'lean' ? 0.75 : 1.5;
-  const wantZ = state.dist === 'lean' ? 2.2 : 0.2;
-  const wantScale = state.dist === 'lean' ? 1.05 : 1;
+  const grab = state.dist === 'lean' || state.dist === 'wheel';
+  const wantX = state.dist === 'lean' ? 0.75 : state.dist === 'wheel' ? 0.95 : 1.5;
+  const wantZ = state.dist === 'lean' ? 2.2 : state.dist === 'wheel' ? 1.8 : 0.2;
+  const wantScale = grab ? 1.05 : 1;
   state.broX += (wantX - state.broX) * Math.min(1, dt * 5);
   state.broZ += (wantZ - state.broZ) * Math.min(1, dt * 5);
   state.broScale += (wantScale - state.broScale) * Math.min(1, dt * 5);
   bro.position.set(state.broX, Math.sin(performance.now() * 0.003) * 0.04, state.broZ);
   bro.scale.setScalar(state.broScale);
-  bro.rotation.y = state.dist === 'lean' ? 0.05 : -0.35 + Math.sin(performance.now() * 0.0018) * 0.08;
+  bro.rotation.y = grab ? 0.05 : -0.35 + Math.sin(performance.now() * 0.0018) * 0.08;
+  bro.rotation.z = state.dist === 'wheel' ? state.pullDir * 0.12 : 0;
   if (state.dist === 'shake') {
     bro.position.x += Math.sin(performance.now() * 0.05) * 0.06;
   }
 
   // camera
-  const shakeAmp = state.shake * (state.running ? 0.16 : 0);
+  const shakeAmp = state.shake * (state.running ? 0.16 : 0) * diffNow();
   const now = performance.now();
   const camX = state.carX * 0.34 + Math.sin(now * 0.045) * shakeAmp;
   const camY = 3.45 + Math.cos(now * 0.06) * shakeAmp + (state.dist === 'lean' ? 0.1 : 0);

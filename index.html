@@ -179,6 +179,14 @@
     font-variant-numeric: tabular-nums;
   }
   .big small { font-size: 13px; color: var(--muted); font-weight: 400; }
+  .best {
+    margin: 6px 0 0; font-size: 12px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .best b { color: #e8eefc; }
+  .best.new { color: #ffd76e; }
+  .best.new b { color: #ffd76e; }
 </style>
 </head>
 <body>
@@ -212,6 +220,7 @@
       <p>Bro sits next to you. <b>Drive.</b> Ignore him.</p>
       <p>Steer away from the sand. Do <b>not</b> touch the controls while bro acts up.</p>
       <div class="keys"><span>← →</span><span>A / D</span><span>tap sides</span></div>
+      <div class="best">Best run <b id="bestStart">0</b> m</div>
       <button class="btn" id="startBtn">Start driving</button>
     </div>
   </div>
@@ -222,6 +231,7 @@
       <h1>DISTURBED</h1>
       <p id="overReason">Bro got you.</p>
       <div class="big"><span id="finalScore">0</span> <small>meters</small></div>
+      <div class="best" id="bestOverLine">Best run <b id="bestOver">0</b> m</div>
       <button class="btn" id="againBtn">Drive again</button>
     </div>
   </div>
@@ -373,7 +383,34 @@ const el = {
   over: document.getElementById('over'),
   overReason: document.getElementById('overReason'),
   finalScore: document.getElementById('finalScore'),
+  bestStart: document.getElementById('bestStart'),
+  bestOver: document.getElementById('bestOver'),
+  bestOverLine: document.getElementById('bestOverLine'),
 };
+
+/* best score survives a reload */
+const BEST_KEY = 'webbro.best';
+let bestScore = 0;
+try {
+  const saved = parseFloat(localStorage.getItem(BEST_KEY));
+  if (Number.isFinite(saved) && saved > 0) bestScore = saved;
+} catch (e) { /* storage off: keep it for this session only */ }
+
+function showBest(newBest) {
+  const txt = Math.floor(bestScore).toLocaleString('en-US');
+  el.bestStart.textContent = txt;
+  el.bestOver.textContent = txt;
+  el.bestOverLine.classList.toggle('new', newBest);
+}
+
+function saveBest(run) {
+  if (run <= bestScore) return false;
+  bestScore = run;
+  try { localStorage.setItem(BEST_KEY, String(Math.floor(bestScore))); } catch (e) {}
+  return true;
+}
+
+showBest(false);
 
 const state = {
   running: false,
@@ -477,8 +514,11 @@ function flinch() {
 
 function gameOver(reason) {
   state.running = false;
+  const newBest = saveBest(Math.floor(state.score));
   el.overReason.textContent = reason;
   el.finalScore.textContent = Math.floor(state.score).toLocaleString('en-US');
+  showBest(newBest);
+  if (newBest) el.overReason.textContent = reason + ' New best run!';
   el.over.classList.remove('hidden');
   el.hint.classList.remove('show');
   el.popup.classList.remove('show');
@@ -495,6 +535,7 @@ function startGame() {
   el.vignette.style.opacity = 0;
   setFocusUI();
   el.score.textContent = '0';
+  showBest(false);
 }
 
 document.getElementById('startBtn').addEventListener('click', startGame);

@@ -155,6 +155,28 @@
     cursor: pointer;
   }
 
+  /* ---------- wheel grab cue ---------- */
+  #wheelCue {
+    position: fixed; left: 50%; bottom: 27%; z-index: 6;
+    transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+    padding: 9px 18px; border-radius: 14px;
+    background: rgba(255, 60, 80, .18);
+    border: 2px solid #ff5566;
+    box-shadow: 0 0 26px rgba(255, 60, 80, .45);
+    color: #fff; font-weight: 800;
+    font-size: clamp(14px, 3.6vw, 20px); letter-spacing: 2px;
+    text-shadow: 0 2px 8px #000;
+    opacity: 0; pointer-events: none;
+    transition: opacity .12s;
+  }
+  #wheelCue.show { opacity: 1; animation: cuePulse .45s ease-in-out infinite alternate; }
+  #wheelCue .arrow { font-size: 1.7em; line-height: 1; color: #ffd6dc; }
+  @keyframes cuePulse {
+    from { transform: translateX(-50%) scale(1); }
+    to { transform: translateX(-50%) scale(1.07); }
+  }
+
   /* ---------- hint ---------- */
   #hint {
     position: fixed; left: 50%; bottom: 18%;
@@ -248,6 +270,7 @@
 
   <div id="bubble"><span class="name">BRO</span><span id="bubbleText"></span></div>
   <div id="hint">DON'T FLINCH</div>
+  <div id="wheelCue"><span class="arrow" id="wheelArrow">←</span><span>STEER BACK</span></div>
 
   <div id="popup">
     <b>YOU WON 10,000 POINTS</b>
@@ -438,6 +461,8 @@ const el = {
   bestHud: document.getElementById('bestHud'),
   bestHudNum: document.getElementById('bestHudNum'),
   aura: document.getElementById('aura'),
+  wheelCue: document.getElementById('wheelCue'),
+  wheelArrow: document.getElementById('wheelArrow'),
 };
 
 /* best score survives a reload */
@@ -503,6 +528,11 @@ function tone(freq, dur, type = 'square', vol = 0.15, delay = 0, slideTo = null)
 
 function horn() { tone(392, 0.16, 'sawtooth', 0.14); tone(523, 0.3, 'sawtooth', 0.14, 0.16); }
 function tick() { tone(1250, 0.05, 'square', 0.08); }
+function grab() {
+  tone(300, 0.07, 'sawtooth', 0.16);
+  tone(190, 0.13, 'sawtooth', 0.16, 0.07);
+  tone(120, 0.16, 'triangle', 0.14, 0.16);
+}
 function crash() {
   const a = audio();
   if (!a) return;
@@ -626,7 +656,7 @@ function startDist() {
   state.distTime = distTimes[state.dist] * (0.85 + 0.2 * d);
   el.hint.textContent = 'DON\'T FLINCH';
   el.hint.classList.add('show');
-  tick();
+  if (state.dist === 'wheel') grab(); else tick();
 
   if (state.dist === 'taunt') {
     showBubble(taunts[Math.floor(Math.random() * taunts.length)]);
@@ -647,7 +677,9 @@ function startDist() {
     state.pullDir = Math.random() < 0.5 ? -1 : 1;
     state.pull = 3.4 + 2.4 * (d - 1);
     state.shake = 0.3;
-    el.hint.textContent = state.pullDir < 0 ? 'STEER BACK →' : '← STEER BACK';
+    el.hint.classList.remove('show');
+    el.wheelArrow.textContent = state.pullDir > 0 ? '←' : '→';
+    el.wheelCue.classList.add('show');
     showBubble('let me drive. I got this.');
   }
 }
@@ -660,6 +692,7 @@ function endDist() {
   state.pullDir = 0;
   el.hint.classList.remove('show');
   el.hint.textContent = 'DON\'T FLINCH';
+  el.wheelCue.classList.remove('show');
   el.popup.classList.remove('show');
   hideBubble();
   const d = diffNow();
@@ -685,6 +718,7 @@ function gameOver(reason) {
   if (newBest) el.overReason.textContent = reason + ' New best run!';
   el.over.classList.remove('hidden');
   el.hint.classList.remove('show');
+  el.wheelCue.classList.remove('show');
   el.popup.classList.remove('show');
   hideAura();
   hideBubble();
@@ -697,6 +731,7 @@ function startGame() {
     pull: 0, pullDir: 0,
   });
   el.hint.textContent = 'DON\'T FLINCH';
+  el.wheelCue.classList.remove('show');
   hideAura();
   el.start.classList.add('hidden');
   el.over.classList.add('hidden');

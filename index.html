@@ -189,6 +189,28 @@
   #hint.show { opacity: 1; }
   .hidden { display: none !important; }
 
+  /* ---------- pause + countdown + award ---------- */
+  #pause {
+    position: fixed; top: 56px; right: 14px; z-index: 30;
+    pointer-events: auto; cursor: pointer;
+    font: inherit; font-size: 13px; line-height: 1;
+    padding: 8px 11px; color: var(--text);
+  }
+  #pause:active { transform: translateY(1px); }
+  #countdown {
+    position: fixed; inset: 0; z-index: 20;
+    display: grid; place-items: center;
+    font-size: clamp(90px, 26vw, 190px); font-weight: 800;
+    color: #fff; text-shadow: 0 8px 30px rgba(0, 0, 0, .6);
+    background: rgba(6, 8, 11, .32);
+    opacity: 0; pointer-events: none;
+    transition: opacity .12s;
+  }
+  #countdown.show { opacity: 1; }
+  #award .panel { border-color: #d9a441; box-shadow: 0 24px 60px rgba(0, 0, 0, .6), 0 0 46px rgba(217, 164, 65, .28); }
+  #award h1 { color: #ffd76e; font-size: clamp(28px, 7vw, 40px); }
+  #award .medal { font-size: 56px; line-height: 1; margin-bottom: 4px; }
+
   /* ---------- start / over ---------- */
   .overlay {
     position: fixed; inset: 0;
@@ -268,6 +290,9 @@
   <button id="mute" class="pill" type="button" aria-label="Sound on or off">🔊</button>
   <div class="pill hidden" id="bestHud">Best <b id="bestHudNum">0</b> m</div>
 
+  <button id="pause" class="pill hidden" type="button" aria-label="Pause game">❚❚</button>
+  <div id="countdown">3</div>
+
   <div id="bubble"><span class="name">BRO</span><span id="bubbleText"></span></div>
   <div id="hint">DON'T FLINCH</div>
   <div id="wheelCue"><span class="arrow" id="wheelArrow">←</span><span>STEER BACK</span></div>
@@ -282,6 +307,25 @@
     <span class="tag">TROLL ALERT</span>
     <b>HAMIZ HAS NO AURA</b>
     <button id="auraOk" type="button">ok sure</button>
+  </div>
+
+  <div id="pausedPanel" class="overlay hidden">
+    <div class="panel">
+      <div class="kicker">take a breath</div>
+      <h1>PAUSED</h1>
+      <p>Bro will wait. Probably.</p>
+      <button class="btn" id="resumeBtn">Resume</button>
+    </div>
+  </div>
+
+  <div id="award" class="overlay hidden">
+    <div class="panel">
+      <div class="medal">🏅</div>
+      <div class="kicker">10,000 meters</div>
+      <h1>CERTIFIED DRIVER</h1>
+      <p>You drove <b>10,000 m</b> with bro in the car. Bro claps. Slowly.</p>
+      <button class="btn" id="awardBtn">Continue run</button>
+    </div>
   </div>
 
   <div id="start" class="overlay">
@@ -523,6 +567,10 @@ const el = {
   aura: document.getElementById('aura'),
   wheelCue: document.getElementById('wheelCue'),
   wheelArrow: document.getElementById('wheelArrow'),
+  pauseBtn: document.getElementById('pause'),
+  pausedPanel: document.getElementById('pausedPanel'),
+  award: document.getElementById('award'),
+  countdown: document.getElementById('countdown'),
 };
 
 /* best score survives a reload */
@@ -651,6 +699,9 @@ const state = {
   pull: 0,
   pullDir: 0,
   nextObs: 0,
+  paused: false,
+  countdown: 0,
+  awarded: false,
 };
 const AURA_AT = 6700;
 let auraTimer = 0;
@@ -663,6 +714,43 @@ function showAura() {
 function hideAura() {
   clearTimeout(auraTimer);
   el.aura.classList.remove('show');
+}
+
+/* pause, countdown and the 10,000 m award */
+let lastCount = 0;
+
+function pauseGame() {
+  if (!state.running || state.paused) return;
+  state.paused = true;
+  state.countdown = 0;
+  lastCount = 0;
+  el.countdown.classList.remove('show');
+  el.award.classList.add('hidden');
+  hideAura();
+  el.pausedPanel.classList.remove('hidden');
+}
+
+function showAward() {
+  if (!state.running) return;
+  state.paused = true;
+  state.countdown = 0;
+  lastCount = 0;
+  el.countdown.classList.remove('show');
+  hideAura();
+  el.pausedPanel.classList.add('hidden');
+  el.award.classList.remove('hidden');
+}
+
+function beginCountdown() {
+  if (!state.running) return;
+  state.paused = false;
+  state.countdown = 3.2;
+  lastCount = 3;
+  el.pausedPanel.classList.add('hidden');
+  el.award.classList.add('hidden');
+  el.countdown.textContent = '3';
+  el.countdown.classList.add('show');
+  tick();
 }
 
 const keys = { left: false, right: false };
@@ -819,6 +907,12 @@ function gameOver(reason) {
   showBest(newBest);
   if (newBest) el.overReason.textContent = reason + ' New best run!';
   clearObstacles();
+  state.paused = false;
+  state.countdown = 0;
+  el.pausedPanel.classList.add('hidden');
+  el.award.classList.add('hidden');
+  el.countdown.classList.remove('show');
+  el.pauseBtn.classList.add('hidden');
   el.over.classList.remove('hidden');
   el.hint.classList.remove('show');
   el.wheelCue.classList.remove('show');
@@ -832,8 +926,14 @@ function startGame() {
     running: true, focus: 100, score: 0, speed: 20, carX: 0, t: 0,
     nextDist: 2.6, dist: null, distTime: 0, shake: 0, lean: 0, aura: false,
     pull: 0, pullDir: 0, nextObs: 12 + Math.random() * 10,
+    paused: false, countdown: 0, awarded: false,
   });
   clearObstacles();
+  lastCount = 0;
+  el.pausedPanel.classList.add('hidden');
+  el.award.classList.add('hidden');
+  el.countdown.classList.remove('show');
+  el.pauseBtn.classList.remove('hidden');
   el.hint.textContent = 'DON\'T FLINCH';
   el.wheelCue.classList.remove('show');
   hideAura();
@@ -850,6 +950,13 @@ document.getElementById('auraOk').addEventListener('click', (e) => {
   e.stopPropagation();
   hideAura();
 });
+el.pauseBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!state.running) return;
+  if (state.paused) beginCountdown(); else pauseGame();
+});
+document.getElementById('resumeBtn').addEventListener('click', beginCountdown);
+document.getElementById('awardBtn').addEventListener('click', beginCountdown);
 document.getElementById('startBtn').addEventListener('click', startGame);
 document.getElementById('againBtn').addEventListener('click', startGame);
 document.getElementById('claim').addEventListener('click', (e) => {
@@ -954,6 +1061,10 @@ function update(dt) {
     }
 
     if (!state.aura && state.score >= AURA_AT) showAura();
+    if (!state.awarded && state.score >= 10000) {
+      state.awarded = true;
+      showAward();
+    }
     el.bestHud.classList.toggle('hot', bestScore > 0 && state.score > bestScore);
 
     el.score.textContent = Math.floor(state.score).toLocaleString('en-US');
@@ -1027,7 +1138,25 @@ function update(dt) {
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  update(dt);
+  if (state.paused) {
+    // frozen on purpose
+  } else if (state.countdown > 0) {
+    state.countdown -= dt;
+    const n = Math.ceil(state.countdown);
+    if (n > 0 && n !== lastCount) {
+      lastCount = n;
+      el.countdown.textContent = String(n);
+      tick();
+    }
+    if (state.countdown <= 0) {
+      state.countdown = 0;
+      lastCount = 0;
+      el.countdown.textContent = 'GO';
+      setTimeout(() => el.countdown.classList.remove('show'), 400);
+    }
+  } else {
+    update(dt);
+  }
   renderer.render(scene, camera);
 });
 
